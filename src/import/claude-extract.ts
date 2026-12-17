@@ -51,7 +51,10 @@ export async function extractWithClaude(
   } = {},
 ): Promise<ExtractResult> {
   const env = deps.env ?? process.env;
-  if (!deps.client && !hasCredentials(env)) return { ok: false, error: "no-key" };
+  if (!deps.client && !hasCredentials(env)) {
+    console.warn("[import] ANTHROPIC_API_KEY is not set; add it to .env.local and restart the app");
+    return { ok: false, error: "no-key" };
+  }
   const client = deps.client ?? (defaultClient ??= new Anthropic({ maxRetries: 2, timeout: 90_000 }));
 
   const content: Anthropic.Beta.BetaContentBlockParam[] =

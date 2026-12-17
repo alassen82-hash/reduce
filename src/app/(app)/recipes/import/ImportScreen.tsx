@@ -14,6 +14,7 @@ const ERRORS: Record<ImportError, [I18nKey, I18nKey | null]> = {
   "fetch-failed": ["import.fetchFailed", "import.fetchFailedBody"],
   "not-found": ["import.notFound", "import.notFoundBody"],
   unavailable: ["import.unavailable", "import.unavailableBody"],
+  "not-configured": ["import.notConfigured", "import.notConfiguredBody"],
   "bad-photo": ["import.badPhotoTitle", "import.badPhoto"],
 };
 

@@ -180,6 +180,8 @@ export const da = {
   "import.fetchFailedBody": "Tjek linket, eller prøv igen om lidt. Du kan også tage et foto af opskriften.",
   "import.unavailable": "Importen virker ikke lige nu",
   "import.unavailableBody": "Prøv igen om lidt. Du kan også skrive opskriften ind selv.",
+  "import.notConfigured": "Import med AI er ikke sat op",
+  "import.notConfiguredBody": "Denne opskrift skal læses af AI, men der mangler en API-nøgle på computeren, der kører appen. Du kan skrive opskriften ind selv.",
   "import.badPhotoTitle": "Billedet kan ikke bruges",
   "import.manual": "Skriv opskriften selv",
   "import.urlLabel": "Link til opskriften",

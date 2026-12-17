@@ -15,7 +15,7 @@ export type RecipeDraft = {
   sourcePhoto: string | null;
 };
 
-export type ImportError = "invalid-url" | "fetch-failed" | "not-found" | "unavailable" | "bad-photo";
+export type ImportError = "invalid-url" | "fetch-failed" | "not-found" | "unavailable" | "not-configured" | "bad-photo";
 export type ImportResult = { ok: true; draft: RecipeDraft } | { ok: false; error: ImportError };
 
 export type ImportDeps = {
@@ -42,7 +42,8 @@ function toDraft(raw: RawRecipe, source: { url?: string; photo?: string }): Reci
 }
 
 function extractError(error: Exclude<ExtractResult, { ok: true }>["error"]): ImportError {
-  return error === "not-found" || error === "refused" ? "not-found" : "unavailable";
+  if (error === "not-found" || error === "refused") return "not-found";
+  return error === "no-key" ? "not-configured" : "unavailable";
 }
 
 export function normaliseUrl(input: string): string | null {

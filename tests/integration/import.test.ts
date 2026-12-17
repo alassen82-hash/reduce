@@ -55,7 +55,7 @@ describe("importFromUrl (AC-11, AC-19)", () => {
     ["not-found", "not-found"],
     ["refused", "not-found"],
     ["unavailable", "unavailable"],
-    ["no-key", "unavailable"],
+    ["no-key", "not-configured"],
   ] as const)("maps Claude %s to %s", async (claudeError, expected) => {
     const d = deps({ ok: true, html: html("no-recipe.html"), finalUrl: "https://mad.test/x" }, { ok: false, error: claudeError });
     expect(await importFromUrl("https://mad.test/x", d.deps)).toEqual({ ok: false, error: expected });
