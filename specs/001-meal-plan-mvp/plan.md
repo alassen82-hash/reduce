@@ -1,6 +1,6 @@
 # Plan: Meal Plan & Grocery List MVP
 
-Spec: [spec.md](./spec.md). The repo starts empty (only `readme.md`), so this plan picks the stack as well as the design.
+Spec: [spec.md](./spec.md). The repo starts empty (only `readme.md`), so this plan picks the stack as well as the design. The app runs **only on the owner's Windows PC**. Other devices reach it **only through Tailscale** (see the spec's Constraints).
 
 ## 0. UI prototype (done first)
 Before any code, a clickable-looking mock of the main screens was built in OpenPencil with mocked Danish data. A snapshot is in [prototype-overview.png](./prototype-overview.png). The screens are:
@@ -15,7 +15,7 @@ Before any code, a clickable-looking mock of the main screens was built in OpenP
 - Gennemse opskrift (editable lines, highlighted unparsed line)
 - Indstillinger (household size, week start, invite code, members)
 
-The UI built in §4.11 should follow these screens and the `Theme` colour tokens defined there (Page, Surface, Ink, Muted, Line, Primary, PrimarySoft, Accent, AccentSoft, Danger).
+The UI built in §4.12 should follow these screens and the `Theme` colour tokens defined there (Page, Surface, Ink, Muted, Line, Primary, PrimarySoft, Accent, AccentSoft, Danger).
 
 ## 1. Stack
 
@@ -24,13 +24,15 @@ The UI built in §4.11 should follow these screens and the `Theme` colour tokens
 | Language | TypeScript (strict) everywhere |
 | Web framework | Next.js (App Router), React Server Components and Server Actions, mobile-first UI |
 | Styling | Tailwind CSS |
-| Database | PostgreSQL, hosted on Supabase |
-| ORM / migrations | Drizzle ORM and drizzle-kit (SQL migrations checked into `db/migrations/`) |
-| Auth | Supabase Auth with email magic link (personal accounts, AC-1/AC-2) |
-| Photo storage | Supabase Storage, in a private bucket `recipe-photos` |
+| Database | SQLite, a single file at `data/app.db`, through `better-sqlite3` |
+| ORM / migrations | Drizzle ORM and drizzle-kit (SQL migrations checked into `db/migrations/`, applied when the app starts) |
+| Auth | Local accounts: username and password hashed with argon2id (`@node-rs/argon2`), plus our own sessions table with an HTTP-only cookie (AC-1, AC-1a–c, AC-2) |
+| Photo storage | Local folder `data/photos/{householdId}/{uuid}.jpg`, served only through an authenticated route |
 | Recipe extraction (photo and unstructured pages) | Claude API through `@anthropic-ai/sdk`, model `claude-opus-5-5`, with structured outputs and image input |
 | Validation | Zod (form input, Server Action input, and LLM output schema) |
-| Hosting | Vercel (app) and Supabase (DB, auth, storage). Both have free tiers for the MVP |
+| Runtime / hosting | The owner's Windows PC: `next start` bound to `127.0.0.1:3000`, kept running by a Windows service (NSSM) that starts with Windows |
+| Remote access | Tailscale on the PC and every phone. `tailscale serve --https=443 http://127.0.0.1:3000` gives `https://<pc>.<tailnet>.ts.net` with a valid certificate, reachable only inside the tailnet (AC-2a). Funnel stays off. |
+| Backups | A nightly SQLite online backup (`VACUUM INTO`) plus a copy of the photos folder, kept in `data/backups/` for 14 days. The owner can point it at a OneDrive or USB folder. |
 | Tests | Vitest (unit and integration), Playwright (e2e and the mobile viewport) |
 | Package manager | pnpm |
 
@@ -40,16 +42,19 @@ The UI built in §4.11 should follow these screens and the `Theme` colour tokens
 Browser (phone / desktop)
    │  Server Components (reads) + Server Actions (writes)
    ▼
-Next.js app (Vercel)
+   │  HTTPS, tailnet only
+   ▼
+tailscale serve  (on the PC, https://<pc>.<tailnet>.ts.net → 127.0.0.1:3000)
+   ▼
+Next.js app on the Windows PC (127.0.0.1:3000, Windows service)
    ├── app/            routes & UI (Danish copy)
-   ├── server/         auth guard, data access, use-cases
+   ├── server/         auth + sessions, data access, use-cases
    ├── domain/         PURE logic – no I/O (parser, units, aggregation, rounding)
    └── import/         URL fetch + JSON-LD, Claude extraction
    │
-   ├──► Supabase Postgres (via Drizzle, server-only)
-   ├──► Supabase Auth (magic link session cookie)
-   ├──► Supabase Storage (recipe photos)
-   └──► Claude API (photo / unstructured-page extraction)
+   ├──► data/app.db     SQLite via Drizzle (server-only)
+   ├──► data/photos/    recipe photos on local disk
+   └──► Claude API      the only outside call (photo / unstructured-page extraction)
 ```
 
 **Core idea:** all the hard rules (parsing Danish ingredients, converting units, scaling, rounding, matching names, deciding aisles and staples) live in `src/domain/` as pure functions. They need no database or network, so most acceptance criteria can be tested with fast unit tests. The LLM only turns a photo or messy page into raw text: title, servings, and raw ingredient lines. Every raw line, whatever its source, then goes through the same deterministic parser.
@@ -59,8 +64,9 @@ Next.js app (Vercel)
 ```
 src/
   app/
-    (auth)/login/page.tsx                 magic-link sign-in
-    auth/callback/route.ts                Supabase auth callback
+    (auth)/login/page.tsx                 username + password sign-in (AC-1, AC-1b)
+    (auth)/signup/page.tsx                create local account (AC-1a)
+    photos/[...path]/route.ts             authenticated photo serving (household-scoped)
     join/[code]/page.tsx                  invite acceptance (AC-4..6)
     onboarding/page.tsx                   create household (AC-3)
     (app)/layout.tsx                      requires member; bottom nav
@@ -73,6 +79,8 @@ src/
     (app)/settings/page.tsx               household size, week start, invite (AC-7, AC-10)
   server/
     auth.ts                               getUser(), requireMember() → { userId, householdId }
+    sessions.ts                           create/validate/revoke sessions, login throttling
+    passwords.ts                          argon2id hash/verify
     db/schema.ts                          Drizzle schema
     db/client.ts
     repos/*.ts                            data access; every query takes householdId
@@ -93,18 +101,38 @@ src/
     claude-extract.ts                     photo / page-text → RawRecipe via Claude
     import-recipe.ts                      orchestrates → RawRecipe → parsed draft
   i18n/da.ts                              all UI strings (AC-43)
+scripts/
+  reset-password.ts                       `pnpm reset-password <username>` on the PC (AC-1c)
+  backup.ts                               nightly DB + photos backup
+  install-service.ps1                     registers the Windows service (NSSM) + backup task
+docs/
+  running-locally.md                      setup: Node, pnpm, Tailscale, serve, service, API key
 tests/
   unit/        (Vitest, domain/ and import/ with fixtures)
-  integration/ (Vitest + local Postgres)
+  integration/ (Vitest + temporary SQLite file per test run)
   e2e/         (Playwright)
   fixtures/    (HTML pages, photos, recorded Claude responses)
 ```
 
 ## 3. Data model
 
-All tables have `id uuid pk default gen_random_uuid()` and `created_at timestamptz` unless noted.
+All tables have an `id` primary key (a UUID stored as text) and `created_at` unless noted. In SQLite: timestamps and dates are ISO text, booleans are integers, decimals are `real`, and `text[]` columns are JSON text. Foreign keys are on (`PRAGMA foreign_keys = ON`), and the database runs in WAL mode.
 
 ```
+users                                                        -- AC-1, AC-1a
+  username        text not null unique (case-insensitive)
+  display_name    text not null
+  password_hash   text not null   -- argon2id
+
+sessions                                                     -- AC-1c, AC-2
+  id              text pk         -- sha256 of the random cookie token
+  user_id         references users on delete cascade
+  expires_at      timestamp not null   -- 30 days, sliding
+
+login_attempts                                               -- AC-1b throttling
+  username        text
+  attempted_at    timestamp
+
 households
   name            text not null
   household_size  int  not null default 2  check (>0)          -- AC-10, AC-22
@@ -112,9 +140,8 @@ households
   invite_code     text not null unique                         -- AC-7
 
 members                                   -- one row per user; PK enforces one household (AC-6)
-  user_id         uuid pk references auth.users
-  household_id    uuid not null references households
-  display_name    text
+  user_id         pk references users
+  household_id    not null references households
 
 recipes
   household_id    uuid not null references households
@@ -122,7 +149,7 @@ recipes
   servings        int  not null check (>0)                     -- AC-17
   source_url      text null
   source_photo    text null       -- storage path
-  created_by      uuid references auth.users
+  created_by      references users
   updated_at      timestamptz
 
 recipe_ingredients
@@ -273,7 +300,7 @@ Dinners are stored by date, so a week is just `[weekStart(d, firstDay), +6]`. Ch
 
 **Photo** (`importFromPhoto`):
 1. The client shrinks the image to at most 2000 px on the long side and re-encodes it as JPEG. This also turns iPhone HEIC photos into JPEG where the browser allows. The server then checks the image type (jpeg/png/webp) and the size (8 MB or less).
-2. Upload the photo to Supabase Storage at `recipe-photos/{householdId}/{uuid}.jpg`.
+2. Save the photo to `data/photos/{householdId}/{uuid}.jpg`. It is served only through `/photos/...`, which checks that the photo belongs to the signed-in member's household.
 3. Run the Claude extraction in 4.9 with the image.
 
 Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which produces a `RecipeDraft` that is returned to the review form and **not saved** (AC-15, AC-16). A photo whose draft is cancelled stays in storage. A daily clean-up job removes photos that no recipe references after 24 h (later task, low priority).
@@ -285,16 +312,28 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 - Server-side refusal fallback is on (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The code checks `stop_reason` before reading the content.
 - System prompt (Danish-aware): copy the ingredient lines **exactly as written**, one string per line, keep section headings out, don't translate or normalise, and set `found = false` if the image or text is not a recipe. The model doesn't parse quantities, because the deterministic parser does that.
 - Photos are sent as a base64 `image` content block before the text instruction.
-- The API key goes in a Vercel environment variable (`ANTHROPIC_API_KEY`) and is used only on the server.
+- The API key goes in `.env.local` on the PC (`ANTHROPIC_API_KEY`, which is git-ignored) and is used only on the server.
 - Errors (rate limit, timeout, refusal, `found = false`) become the AC-19 error message.
 
 ### 4.10 Auth & household isolation (AC-1, AC-2, AC-8)
-- Supabase magic link. `src/middleware.ts` refreshes the session and redirects signed-out users to `/login`.
+- **Accounts:** sign-up asks for a username (3–32 characters, `[a-z0-9._-]`, unique regardless of case), a display name, and a password of at least 8 characters. Passwords are hashed with argon2id (AC-1a).
+- **Sessions:** a random 32-byte token goes in an HTTP-only, `Secure`, `SameSite=Lax` cookie, and only its sha256 is stored in `sessions`. Sessions expire after 30 days, extended on use. Signing out deletes the row.
+- **Throttling** (AC-1b): after 5 failed attempts for a username within 15 minutes, further attempts are refused for 15 minutes. Every failure shows the same message, "Forkert brugernavn eller adgangskode".
+- **Reset** (AC-1c): `pnpm reset-password <username>` runs only on the PC. It asks for the new password, stores the new hash, and deletes that user's sessions.
+- `src/middleware.ts` redirects signed-out users to `/login`. Server Actions rely on Next's built-in Origin check, with `serverActions.allowedOrigins` set to the tailnet host name.
 - `requireMember()` reads the user from the session cookie, looks up `members` (sending users with no household to `/onboarding`), and returns `householdId`.
 - Every function in `server/repos/*` takes `householdId` as its first parameter, and every query filters on it. The DB client is imported only from `server/` (the `server-only` package enforces this).
 - Invite codes are 8 characters from a Crockford base32 alphabet (no 0/O/1/I), created with `crypto.randomInt`. The link is `/join/{code}`.
 
-### 4.11 UI
+### 4.11 Running on the PC (AC-2a)
+- `next start -H 127.0.0.1 -p 3000` means the app never listens on the LAN or public network interfaces.
+- `tailscale serve --bg --https=443 http://127.0.0.1:3000` publishes it inside the tailnet only, with an automatic HTTPS certificate. HTTPS also lets the clipboard (copying the invite code) and camera capture work on phones.
+- Members install Tailscale on their phone and join the owner's tailnet, or the owner shares the PC node with them.
+- `scripts/install-service.ps1` registers the app as a Windows service (NSSM) that restarts on failure, and adds a Task Scheduler job for `scripts/backup.ts` at 03:00.
+- `docs/running-locally.md` covers the one-time setup: Node LTS, pnpm, `pnpm build`, `.env.local`, Tailscale and serve, the service, and how to keep the PC from sleeping while the app is needed.
+
+### 4.12 UI
+- The "Log ind" screen changes from the prototype: username and password fields instead of e-mail, plus a "Opret konto" link to the sign-up screen.
 - Mobile-first: one column, bottom tab bar (Plan · Liste · Opskrifter · Indstillinger), touch targets at least 44 px, no fixed widths (AC-42).
 - All strings live in `i18n/da.ts`, with no hard-coded text in components (AC-43). A unit test checks that every exported key is a non-empty string.
 - The list page groups items by aisle, has a checkbox on every row, swipe or overflow actions ("Slet", "Skift afdeling", "Haves altid"), a collapsed staples section, and an "Opdater liste" banner when the list is out of date.
@@ -303,24 +342,27 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 
 | Decision | Chosen | Rejected and why |
 |---|---|---|
-| Framework | Next.js full-stack TS | **Separate SPA + REST API**: two deployables and more glue for a small team. **Django/.NET**: fine, but one language end-to-end and the Vercel/Supabase free tiers fit the MVP best. |
-| Data & auth vendor | Supabase (Postgres + Auth + Storage) | **Firebase**: a document store doesn't suit the relational plan/list data. **Self-hosted Postgres + Auth.js**: more operations work, and email delivery has to be set up separately. |
-| Household isolation | Server-only DB access through `requireMember()`-scoped repos, plus integration tests | **Postgres RLS via supabase-js from the client**: strong, but splits logic between SQL policies and TS and is harder to unit test. Kept as possible hardening later. |
+| Framework | Next.js full-stack TS, run with `next start` on the PC | **Separate SPA + REST API**: two processes and more glue. **Django/.NET**: fine, but one language end-to-end keeps it simple. |
+| Database | SQLite file | **Local PostgreSQL (or in Docker)**: one more service to install, update and keep running on a home PC, for a few users. SQLite in WAL mode handles that load easily, and backup is a file copy. **Supabase/cloud**: ruled out by the local-only constraint. |
+| Auth | Own username/password + sessions table | **E-mail magic link**: needs an outside e-mail service (a non-goal). **Auth.js credentials provider**: it discourages credentials and adds little over about 100 lines of session code we can test. **Lucia**: deprecated. **No sign-in**: rejected in the spec. |
+| Remote access | Tailscale serve (tailnet-only HTTPS) | **LAN only**: doesn't work in the store. **Port forwarding or Funnel**: exposes the app to the internet. **Self-signed LAN certificates**: a certificate to install on every phone. |
+| Process manager | NSSM Windows service | **pm2 on Windows**: unreliable start on boot. **Running in a terminal**: stops on logout or reboot. |
+| Household isolation | Server-only DB access through `requireMember()`-scoped repos, plus integration tests | **Database-level policies**: SQLite has none. Scoped repos with an isolation test sweep are enough here. |
 | Ingredient parsing | Deterministic TS parser for every source; the LLM only transcribes raw lines | **LLM parses quantities and units directly**: not deterministic, can't be unit-tested for AC-13/14/44, and silently changes numbers. **Third-party recipe-parse API**: weak Danish support, adds a vendor. |
 | URL import | JSON-LD first, LLM fallback | **LLM always**: slower and more expensive, when most Danish recipe sites already publish structured data. **Site-specific scrapers**: break easily and take a lot of upkeep. |
 | Photo extraction | Claude vision + structured outputs | **Tesseract OCR + heuristics**: poor on photos of cookbook pages and on layout (ingredient lists next to method text). |
 | LLM model | `claude-opus-5-5` at effort `low` | A smaller model (`claude-sonnet-5-5` or `claude-haiku-5-5`) would cost less. Switch only after measuring accuracy on the fixture set (see Risks). |
 | Plan storage | Dinners keyed by date | **Week rows with 7 columns**: makes AC-45 (changing the week start) need a data migration. |
 | Staleness | Stored `plan_hash` | **Triggers or updated_at on many tables**: more moving parts. **Always regenerate on view**: would lose manual edits and checks without an explicit action. |
-| Live sync | None (refresh) | Explicitly out of scope in the spec. Supabase Realtime can be added later. |
+| Live sync | None (refresh) | Explicitly out of scope in the spec. Server-sent events could be added later. |
 | Name matching | Dictionary + lexicon-gated suffix stripping | **Plain suffix stripping**: false merges. **Stemmer library (Snowball Danish)**: over-stems ("mælk"), hard to predict. |
 
 ## 6. Testing strategy
 
 **Layers**
 1. **Unit (Vitest, `tests/unit/`)** covers pure `domain/` and `import/jsonld.ts`. Most ACs are proved here. They are fast and run on every commit.
-2. **Integration (Vitest, `tests/integration/`)** runs Server Actions and repos against a real local Postgres (Supabase CLI `supabase start`, or a Docker Postgres with migrations applied). Auth is faked with a test helper that sets the session user. Claude and HTTP fetch are stubbed with recorded fixtures.
-3. **E2E (Playwright, `tests/e2e/`)** runs the main flows in Chromium and WebKit at a 360×740 viewport and at desktop size. Magic-link sign-in is skipped with a test-only session seeding route, enabled only when `NODE_ENV=test`.
+2. **Integration (Vitest, `tests/integration/`)** runs Server Actions and repos against a fresh temporary SQLite file with the migrations applied. No Docker is needed. Auth is faked with a test helper that creates a user and session. Claude and HTTP fetch are stubbed with recorded fixtures.
+3. **E2E (Playwright, `tests/e2e/`)** runs the main flows in Chromium and WebKit at a 360×740 viewport and at desktop size, against `next start` on a temporary DB. Tests sign up and sign in through the real forms.
 4. **Extraction eval (manual, `pnpm eval:import`)** runs real Claude calls against about 20 Danish recipe photos and about 10 URLs without JSON-LD, and reports the line-level match rate. It is not part of CI because it costs money, and it is run before changing the model or prompt.
 
 **AC → test map**
@@ -328,6 +370,9 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 | AC | Test |
 |---|---|
 | 1, 2 | e2e `auth.spec.ts`: signed-out user is redirected; same user on a second browser context sees the same household |
+| 1a, 1b | unit `passwords.test.ts` (hash is argon2id, verify works) + integration `accounts.test.ts` (unique username regardless of case, password rules, the same error for wrong user or wrong password, throttling after 5 failures) |
+| 1c | integration `reset-password.test.ts`: the script changes the hash and deletes sessions |
+| 2a | integration: the server config binds to 127.0.0.1; manual checklist in `docs/running-locally.md` (not reachable on the LAN IP, reachable on the tailnet URL) |
 | 3–7 | integration `household.test.ts`: create, join, invalid code, already-member, regenerate invalidates old code; e2e join via `/join/{code}` |
 | 8 | integration `isolation.test.ts`: two households, every repo or action called with household A cannot read or modify B's rows |
 | 9 | e2e: member A changes the plan, member B reloads and sees it |
@@ -355,8 +400,11 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 | 40, 41 | unit `grocery.test.ts` (staples excluded, collected) + integration add/remove staple |
 | 42 | e2e: every main page at 360 px wide, `document.scrollingElement.scrollWidth <= 360` |
 | 43 | unit `i18n.test.ts` + e2e spot check of Danish labels |
+| 46 | integration `settings.test.ts`: members list scoped to the household |
+| 47 | unit `grocery.test.ts` (sources per line) + integration list-items |
+| 48 | unit `units.test.ts`: plural forms |
 
-**CI:** GitHub Actions runs `pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:integration` (Postgres service container) and `pnpm test:e2e` on pull requests.
+**CI:** GitHub Actions (on a `windows-latest` runner, to match the PC) runs `pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:integration` and `pnpm test:e2e` on pull requests. CI only tests; nothing is deployed.
 
 ## 7. Risks
 
@@ -368,6 +416,9 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 | LLM cost at Opus pricing | Budget | JSON-LD path skips the LLM. Effort `low`, image shrinking. Measure per-import cost and consider a smaller model after the eval |
 | SSRF through URL import | Security | Strict fetch guard (4.8) with unit tests. Fetch runs only on the server, with no credentials |
 | No live sync: concurrent edits overwrite each other (last write wins) | Confusing in-store edits | Accepted for MVP (spec). Item-level updates (toggle one row) keep conflicts small |
-| Supabase/Vercel free-tier limits or vendor lock-in | Operations | Drizzle with plain Postgres keeps the DB portable. Auth is the only deep Supabase dependency, wrapped in `server/auth.ts` |
+| PC off, asleep or offline | App unreachable, also in the store | Documented in setup: power plan with no sleep while on mains, and the service starts on boot. Accepted for MVP. |
+| Disk failure or accidental deletion loses all data | Data loss | Nightly backups (DB and photos) with 14-day retention. The docs recommend pointing the backup folder at OneDrive or a USB disk. Restore steps are documented. |
+| A tailnet device is lost or shared too widely | Unauthorised access | App sign-in is still required. The owner removes the device in the Tailscale admin. Funnel stays off. |
+| Windows-specific native module (`better-sqlite3`) build problems | Setup friction | Use a Node LTS with prebuilt binaries, and run CI on Windows. |
 | Mixed-quantity groups ("salt" with and without an amount) | Odd display | Rule in 4.5 ("+ efter smag"), with unit tests |
 | Orphaned photos from cancelled imports | Storage clutter | Clean-up job (low-priority task) |

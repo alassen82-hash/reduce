@@ -9,7 +9,15 @@ Households spend time every week deciding what to have for dinner, then going th
 - A grocery list is generated from each week's dinners. It scales quantities to servings, combines and converts units to metric, and groups items by store aisle.
 - Any household member can use the list in the store from a phone: check items off, add extra items, and skip staples the household always has.
 
+## Constraints
+- The app and all its data (database, recipe photos) run only on the owner's Windows PC. Nothing is hosted in the cloud.
+- Other devices reach it only over the owner's private Tailscale network (tailnet), at home or away. It is never exposed to the public internet.
+- The one outside service the app calls is the Claude API, for recipe import (AC-12, and the fallback in AC-11). The recipe text or photo is sent to Anthropic for that.
+- The app is available only while the PC is on and online.
+
 ## Non-goals
+- Public hosting, cloud databases, or exposure through Tailscale Funnel or port forwarding.
+- E-mail of any kind (sign-in links, password-reset mails, invitations).
 - Breakfast, lunch, snacks, or more than one meal per day.
 - Typing in a recipe from scratch with no URL or photo. The review form can still be used to fix an import.
 - Importing recipes in languages other than Danish. They might partly work, but this isn't guaranteed.
@@ -37,8 +45,12 @@ Households spend time every week deciding what to have for dinner, then going th
 ## Acceptance criteria
 
 ### Accounts, household & sharing
-- AC-1: THE SYSTEM SHALL require each user to sign in with a personal account before they can see or change any household data.
-- AC-2: WHEN a signed-in user signs in on another device, THE SYSTEM SHALL give them access to the same household and its data.
+- AC-1: THE SYSTEM SHALL require each user to sign in with a personal local account (username and password, stored on the PC) before they can see or change any household data.
+- AC-1a: WHEN a person creates an account, THE SYSTEM SHALL require a unique username, a display name, and a password of at least 8 characters, and SHALL store only a salted password hash.
+- AC-1b: IF a sign-in attempt has a wrong username or password, THEN THE SYSTEM SHALL refuse it with a message that doesn't say which was wrong, and SHALL slow down repeated failed attempts.
+- AC-1c: WHEN the owner runs the password-reset command on the PC for a username, THE SYSTEM SHALL set a new password for that account and end its existing sessions.
+- AC-2: WHEN a signed-in user signs in on another device in the tailnet, THE SYSTEM SHALL give them access to the same household and its data.
+- AC-2a: THE SYSTEM SHALL listen only on the PC itself (localhost) and be reached by other devices only through Tailscale over HTTPS.
 - AC-3: WHEN a signed-in user who is not in any household creates a household, THE SYSTEM SHALL create it with that user as its first member and give them an invite link and code.
 - AC-4: WHEN a signed-in user who is not in any household opens a valid invite link or enters a valid invite code, THE SYSTEM SHALL add them to that household with the same rights as every other member.
 - AC-5: IF an invite link or code is invalid or has been replaced, THEN THE SYSTEM SHALL refuse to join and show an error message.
@@ -96,11 +108,13 @@ Households spend time every week deciding what to have for dinner, then going th
 - AC-45: WHEN a member changes the first day of the week, THE SYSTEM SHALL keep every planned dinner on its calendar date and only regroup the dates into weeks. Grocery lists that were already generated keep their original date range and stay viewable.
 
 ### Added after the UI prototype
-- AC-46: THE SYSTEM SHALL list the household's members (name and e-mail) in the settings, read-only.
+- AC-46: THE SYSTEM SHALL list the household's members (display name and username) in the settings, read-only.
 - AC-47: WHEN a member opens a generated grocery item, THE SYSTEM SHALL show which planned recipes it comes from.
 - AC-48: THE SYSTEM SHALL show count units in the correct Danish singular or plural form for the quantity (for example "1 dåse", "3 dåser").
 
 ## Edge cases
+- The PC is off, asleep, or offline, or a phone isn't connected to Tailscale. The app is then unreachable, and the browser shows a connection error.
+- A member forgets their password. The owner resets it on the PC (AC-1c).
 - Ingredients with no quantity ("salt efter smag", "peber") are listed with no quantity and are often staples.
 - Range quantities ("2–3 fed hvidløg") use the upper bound (AC-44).
 - A recipe with sub-sections ("Til saucen:"), or a section heading parsed as an ingredient.

@@ -1,12 +1,12 @@
 # Tasks: Meal Plan & Grocery List MVP
 
-Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md) · Prototype: [prototype-overview.png](./prototype-overview.png)
+Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md) · Prototype: [prototype-overview.png](./prototype-overview.png) / `reduce.fig`
 
-Rules: do the tasks in order. A "Write tests" task comes before the task that implements it. The tests must fail first ("red"), then pass after the implementation task. Tick a task off only when its tests pass and `pnpm lint && pnpm typecheck` are clean.
+Rules: do the tasks in order. A "Write tests" task comes before the task that implements it. The tests must fail first ("red"), then pass after the implementation task. Tick a task off only when its tests pass and `pnpm lint && pnpm typecheck` are clean. The app runs only on the owner's PC: nothing is deployed anywhere.
 
 ## Phase 1: Project foundation
-- [ ] T1: Scaffold Next.js (App Router, TypeScript strict), Tailwind, pnpm, ESLint, and the `src/` layout from plan §2. Add Vitest with one trivial passing test, Playwright with one smoke test that loads `/`, and the `lint`, `typecheck`, `test:unit` and `test:e2e` scripts. (setup)
-- [ ] T2: Add the GitHub Actions CI workflow that runs lint, typecheck and unit tests on PRs, plus integration and e2e jobs as placeholders. (setup)
+- [ ] T1: Scaffold Next.js (App Router, TypeScript strict), Tailwind, pnpm, ESLint, and the `src/` layout from plan §2. Add Vitest with one trivial passing test, Playwright with one smoke test that loads `/`, and the `lint`, `typecheck`, `test:unit` and `test:e2e` scripts. Set `start` to `next start -H 127.0.0.1 -p 3000`. Add `.gitignore` entries for `data/` and `.env.local`. (setup, AC-2a)
+- [ ] T2: Add the GitHub Actions CI workflow on `windows-latest` that runs lint, typecheck and unit tests on PRs, plus integration and e2e jobs as placeholders. It tests only and deploys nothing. (setup)
 - [ ] T3: Write tests for `i18n/da.ts`: every key is a non-empty string, and a helper `t(key)` throws on unknown keys. (AC-43)
 - [ ] T4: Implement `i18n/da.ts` with the strings from the prototype screens, and the Theme tokens (colours from plan §0) in the Tailwind config. (AC-43)
 
@@ -39,35 +39,50 @@ Rules: do the tasks in order. A "Write tests" task comes before the task that im
 - [ ] T19: Write tests for `domain/regenerate.ts` (manual items kept, checked state kept by `(itemKey, dimension)` or by name when unparsed) and `domain/plan-hash.ts` (stable under reordering, changes on servings, recipe edits, staples or overrides). (AC-36)
 - [ ] T20: Implement `domain/regenerate.ts` and `domain/plan-hash.ts`. (AC-36)
 
-## Phase 3: Database, auth and household
-- [ ] T21: Set up local Supabase (`supabase start`) and the Drizzle schema for every table in plan §3, including `grocery_items.sources`. Generate the first migration and add the `test:integration` script with a helper that resets and seeds the DB and fakes a signed-in user. (setup)
-- [ ] T22: Write tests: e2e `auth.spec.ts` (a signed-out user is redirected to `/login`; the same user in a second browser context sees the same household), and an integration test that `requireMember()` sends users with no household to `/onboarding`. (AC-1, AC-2)
-- [ ] T23: Implement Supabase magic-link sign-in: `/login`, `/auth/callback`, `middleware.ts`, `server/auth.ts` (`getUser`, `requireMember`), and the test-only session seeding route. Build the "Log ind" screen from the prototype. (AC-1, AC-2)
-- [ ] T24: Write integration tests for `household.test.ts`: create (creator becomes a member and gets a code), join with a valid code, an invalid code, an already-member trying to join, and regenerate invalidating the old code. (AC-3, AC-4, AC-5, AC-6, AC-7)
-- [ ] T25: Implement the household repo and the `createHousehold`, `joinHousehold` and `regenerateInvite` actions (Crockford base32 code), the "Kom i gang" screen and `/join/[code]`. (AC-3, AC-4, AC-5, AC-6, AC-7)
-- [ ] T26: Write integration tests for `settings.test.ts`: validation of household size (>0) and week start (1..7), and the member list returning only this household's members. (AC-10, AC-46)
-- [ ] T27: Implement the `updateSettings` action and the "Indstillinger" screen: household size stepper, week-start picker, invite card with copy, share and new code, and the read-only member list. (AC-7, AC-10, AC-46)
+## Phase 3: Database, accounts and household
+- [ ] T21: Set up SQLite (`better-sqlite3`, WAL, foreign keys on) and the Drizzle schema for every table in plan §3, including `users`, `sessions`, `login_attempts` and `grocery_items.sources`. Generate the first migration, apply migrations on start, and add the `test:integration` script with a helper that creates a temporary DB file and seeds a user with a session. (setup)
+- [ ] T22: Write tests for accounts:
+  - unit `passwords.test.ts`: argon2id hash and verify
+  - integration `accounts.test.ts`: username unique regardless of case, username and password rules, only a hash stored, the same error for a wrong user or a wrong password, throttling after 5 failures in 15 minutes
+  - e2e `auth.spec.ts`: a signed-out user is redirected to `/login`; sign up, then sign in from a second browser context and see the same household
+
+  (AC-1, AC-1a, AC-1b, AC-2)
+- [ ] T23: Implement `server/passwords.ts`, `server/sessions.ts` (token cookie, sha256 stored, 30-day sliding expiry, sign-out), throttling, `middleware.ts`, `server/auth.ts` (`getUser`, `requireMember`), and the "Log ind" and "Opret konto" screens (the prototype changed to username and password). (AC-1, AC-1a, AC-1b, AC-2)
+- [ ] T24: Write integration test `reset-password.test.ts`: the script sets a new hash that verifies, deletes the user's sessions, and fails cleanly for an unknown username. (AC-1c)
+- [ ] T25: Implement `scripts/reset-password.ts` (`pnpm reset-password <username>`, password prompted with hidden input). (AC-1c)
+- [ ] T26: Write integration tests for `household.test.ts`: create (creator becomes a member and gets a code), join with a valid code, an invalid code, an already-member trying to join, and regenerate invalidating the old code. (AC-3, AC-4, AC-5, AC-6, AC-7)
+- [ ] T27: Implement the household repo and the `createHousehold`, `joinHousehold` and `regenerateInvite` actions (Crockford base32 code), the "Kom i gang" screen and `/join/[code]`. (AC-3, AC-4, AC-5, AC-6, AC-7)
+- [ ] T28: Write integration tests for `settings.test.ts`: validation of household size (>0) and week start (1..7), and the member list (display name and username) returning only this household's members. (AC-10, AC-46)
+- [ ] T29: Implement the `updateSettings` action and the "Indstillinger" screen: household size stepper, week-start picker, invite card with copy, share and new code, the read-only member list, and a "Log ud" button. (AC-7, AC-10, AC-46)
 
 ## Phase 4: Recipe import
-- [ ] T28: Write tests for `import/fetch-url.ts`: rejects non-http(s) URLs, private, loopback and link-local IPs (also after a redirect), more than 3 redirects, a timeout, a body over 5 MB, and non-HTML content. (AC-19)
-- [ ] T29: Implement `import/fetch-url.ts`. (AC-19)
-- [ ] T30: Write tests for `import/jsonld.ts` against saved HTML fixtures from 3–4 Danish recipe sites: plain JSON-LD, `@graph`, a `recipeYield` string or array, and a page with no Recipe. (AC-11)
-- [ ] T31: Implement `import/jsonld.ts`. (AC-11)
-- [ ] T32: Write tests for `import/claude-extract.ts` with a mocked SDK client and recorded responses: a found recipe, `found=false`, a refusal `stop_reason`, and an API error. Each maps to a `RawRecipe` or the AC-19 error. (AC-12, AC-19)
-- [ ] T33: Implement `import/claude-extract.ts` (`@anthropic-ai/sdk`, `claude-opus-5-5`, `messages.parse` with a Zod schema, effort `low`, server-side fallbacks, image block for photos). (AC-12, AC-19)
-- [ ] T34: Write integration tests for the `importFromUrl` and `importFromPhoto` actions (fetch and Claude stubbed): the JSON-LD path, the LLM fallback path, the photo path with the storage upload, the error paths, and that nothing is saved to `recipes`. (AC-11, AC-12, AC-19)
-- [ ] T35: Implement `import/import-recipe.ts`, both import actions, client-side image resizing, and the "Importér opskrift" screen. (AC-11, AC-12, AC-19)
-- [ ] T36: Write e2e tests for `import.spec.ts` on the review form: edit the title and servings, edit, add and delete lines, the unparsed line highlighted and saveable as text, save blocked without valid servings, and cancel saving nothing. (AC-15, AC-16, AC-17, AC-18)
-- [ ] T37: Implement the "Gennemse opskrift" review form and the `saveRecipe` action. (AC-15, AC-16, AC-17, AC-18)
-- [ ] T38: Write integration tests for `recipes.test.ts`: edit a recipe, delete an unused recipe, and deleting a planned recipe returns the affected dates without confirm and clears the slots with confirm. (AC-20, AC-25)
-- [ ] T39: Implement the "Opskrifter" list and search, the recipe detail page with its source link or photo, and the `updateRecipe` and `deleteRecipe` actions with the confirm dialog. (AC-20, AC-25)
+- [ ] T30: Write tests for `import/fetch-url.ts`: rejects non-http(s) URLs, private, loopback and link-local IPs (also after a redirect), more than 3 redirects, a timeout, a body over 5 MB, and non-HTML content. (AC-19)
+- [ ] T31: Implement `import/fetch-url.ts`. (AC-19)
+- [ ] T32: Write tests for `import/jsonld.ts` against saved HTML fixtures from 3–4 Danish recipe sites: plain JSON-LD, `@graph`, a `recipeYield` string or array, and a page with no Recipe. (AC-11)
+- [ ] T33: Implement `import/jsonld.ts`. (AC-11)
+- [ ] T34: Write tests for `import/claude-extract.ts` with a mocked SDK client and recorded responses: a found recipe, `found=false`, a refusal `stop_reason`, an API error, and a missing `ANTHROPIC_API_KEY`. Each maps to a `RawRecipe` or the AC-19 error. (AC-12, AC-19)
+- [ ] T35: Implement `import/claude-extract.ts` (`@anthropic-ai/sdk`, `claude-opus-5-5`, `messages.parse` with a Zod schema, effort `low`, server-side fallbacks, image block for photos, key from `.env.local`). (AC-12, AC-19)
+- [ ] T36: Write integration tests for the `importFromUrl` and `importFromPhoto` actions (fetch and Claude stubbed):
+  - the JSON-LD path
+  - the LLM fallback path
+  - the photo path, saved to `data/photos/{householdId}/`
+  - the error paths
+  - nothing is saved to `recipes`
+  - `/photos/...` refuses a photo from another household
+
+  (AC-8, AC-11, AC-12, AC-19)
+- [ ] T37: Implement `import/import-recipe.ts`, both import actions, local photo storage and the authenticated `/photos/[...path]` route, client-side image resizing, and the "Importér opskrift" screen. (AC-11, AC-12, AC-19)
+- [ ] T38: Write e2e tests for `import.spec.ts` on the review form: edit the title and servings, edit, add and delete lines, the unparsed line highlighted and saveable as text, save blocked without valid servings, and cancel saving nothing. (AC-15, AC-16, AC-17, AC-18)
+- [ ] T39: Implement the "Gennemse opskrift" review form and the `saveRecipe` action. (AC-15, AC-16, AC-17, AC-18)
+- [ ] T40: Write integration tests for `recipes.test.ts`: edit a recipe, delete an unused recipe, and deleting a planned recipe returns the affected dates without confirm and clears the slots with confirm. (AC-20, AC-25)
+- [ ] T41: Implement the "Opskrifter" list and search, the recipe detail page with its source link or photo, and the `updateRecipe` and `deleteRecipe` actions with the confirm dialog. (AC-20, AC-25)
 
 ## Phase 5: Meal plan
-- [ ] T40: Write integration tests for `plan.test.ts`: assigning uses the household size as default servings, servings can be overridden, clear works, the week query returns 7 dates from the household's week start, and changing the week start keeps dinner dates. (AC-21, AC-22, AC-23, AC-24, AC-45)
-- [ ] T41: Implement the `setDinner` and `clearDinner` actions, the "Madplan" week screen with the previous and next week switcher, and the "Vælg aftensmad" sheet with the servings stepper. (AC-21, AC-22, AC-23, AC-24)
+- [ ] T42: Write integration tests for `plan.test.ts`: assigning uses the household size as default servings, servings can be overridden, clear works, the week query returns 7 dates from the household's week start, and changing the week start keeps dinner dates. (AC-21, AC-22, AC-23, AC-24, AC-45)
+- [ ] T43: Implement the `setDinner` and `clearDinner` actions, the "Madplan" week screen with the previous and next week switcher, and the "Vælg aftensmad" sheet with the servings stepper. (AC-21, AC-22, AC-23, AC-24)
 
 ## Phase 6: Grocery list
-- [ ] T42: Write integration tests for `lists.test.ts`:
+- [ ] T44: Write integration tests for `lists.test.ts`:
   - `generateList` creates one list per (household, start_date)
   - lines are scaled, combined and rounded, with metric display and plural units
   - staples are excluded
@@ -77,50 +92,72 @@ Rules: do the tasks in order. A "Write tests" task comes before the task that im
   - past lists are listed after the week start changes
 
   (AC-26 to AC-36, AC-40, AC-45, AC-48)
-- [ ] T43: Implement the `generateList` action, the "Indkøbsliste" screen (aisle groups, progress, out-of-date banner with "Opdater", collapsed "Haves altid" section) and the `/lists` past-lists page. (AC-26 to AC-36, AC-40)
-- [ ] T44: Write integration tests for `list-items.test.ts`: toggle checked, add a manual item (its own line, aisle from the lookup), delete an item, `setAisle` saved and used by the next generation, `addStaple`/`removeStaple` applied on the next generation, and item sources returned. (AC-34, AC-37, AC-38, AC-39, AC-41, AC-47)
-- [ ] T45: Implement the item actions and the "Vare-handlinger" sheet (aisle chips, "Haves altid", "Slet", "Fra: …" sources) and the add-item field. (AC-34, AC-37, AC-38, AC-39, AC-41, AC-47)
+- [ ] T45: Implement the `generateList` action, the "Indkøbsliste" screen (aisle groups, progress, out-of-date banner with "Opdater", collapsed "Haves altid" section) and the `/lists` past-lists page. (AC-26 to AC-36, AC-40)
+- [ ] T46: Write integration tests for `list-items.test.ts`: toggle checked, add a manual item (its own line, aisle from the lookup), delete an item, `setAisle` saved and used by the next generation, `addStaple`/`removeStaple` applied on the next generation, and item sources returned. (AC-34, AC-37, AC-38, AC-39, AC-41, AC-47)
+- [ ] T47: Implement the item actions and the "Vare-handlinger" sheet (aisle chips, "Haves altid", "Slet", "Fra: …" sources) and the add-item field. (AC-34, AC-37, AC-38, AC-39, AC-41, AC-47)
 
-## Phase 7: Cross-cutting checks and hardening
-- [ ] T46: Write integration test `isolation.test.ts`: with two seeded households, every repo function and Server Action called as a member of A cannot read or change B's recipes, plans, lists, items, staples, overrides, settings or members. Fix any leak found. (AC-8)
-- [ ] T47: Write e2e test `sharing.spec.ts`: member A changes the plan and checks an item, member B reloads and sees both changes. (AC-9)
-- [ ] T48: Write e2e test `mobile.spec.ts`: every main screen at 360×740 in Chromium and WebKit has `scrollWidth <= 360`, a desktop viewport check, and a Danish label spot check. Fix any overflow found. (AC-42, AC-43)
-- [ ] T49: Add `pnpm eval:import`, a manual eval with about 20 Danish recipe photos and about 10 URLs without JSON-LD that reports the line-level match rate and cost per import. It is not run in CI. (AC-11, AC-12, quality)
-- [ ] T50 (low priority): Add a daily clean-up of recipe photos that no recipe references after 24 h, with an integration test. (housekeeping)
+## Phase 7: Cross-cutting checks
+- [ ] T48: Write integration test `isolation.test.ts`: with two seeded households, every repo function, Server Action and the photo route called as a member of A cannot read or change B's recipes, photos, plans, lists, items, staples, overrides, settings or members. Fix any leak found. (AC-8)
+- [ ] T49: Write e2e test `sharing.spec.ts`: member A changes the plan and checks an item, member B reloads and sees both changes. (AC-9)
+- [ ] T50: Write e2e test `mobile.spec.ts`: every main screen at 360×740 in Chromium and WebKit has `scrollWidth <= 360`, a desktop viewport check, and a Danish label spot check. Fix any overflow found. (AC-42, AC-43)
+- [ ] T51: Add `pnpm eval:import`, a manual eval with about 20 Danish recipe photos and about 10 URLs without JSON-LD that reports the line-level match rate and cost per import. It is not run in CI. (AC-11, AC-12, quality)
+
+## Phase 8: Running on the PC
+- [ ] T52: Write tests for `scripts/backup.ts`: it makes a consistent copy of a live DB (`VACUUM INTO`) that opens and has the same row counts, copies new photos, and deletes backups older than 14 days. (operations)
+- [ ] T53: Implement `scripts/backup.ts` (the target folder is configurable in `.env.local`). (operations)
+- [ ] T54: Write `scripts/install-service.ps1`. It registers the NSSM Windows service running `pnpm start` (127.0.0.1:3000) with restart on failure and start on boot, and adds a Task Scheduler job for the backup at 03:00. It is re-runnable, and `-Uninstall` removes both. Verify on the PC: reboot, and the app answers on `http://127.0.0.1:3000`. (AC-2a)
+- [ ] T55: Write `docs/running-locally.md`:
+  - Node LTS, pnpm, `pnpm install && pnpm build`
+  - `.env.local` (Claude API key, backup folder)
+  - Tailscale on the PC and phones
+  - `tailscale serve --bg --https=443 http://127.0.0.1:3000`, with Funnel off
+  - the service script and the power settings (no sleep)
+  - restoring from a backup
+  - password reset
+
+  Then run its manual checklist and record the result in the doc:
+  - the tailnet URL works on a phone over mobile data
+  - the PC's LAN IP on port 3000 doesn't answer
+  - the invite code copy and photo capture work over HTTPS
+
+  (AC-2, AC-2a)
+- [ ] T56 (low priority): Add a daily clean-up of recipe photos that no recipe references after 24 h, with an integration test. Run it from the same scheduled task as the backup. (housekeeping)
 
 ## Coverage check
 | AC | Tasks |
 |---|---|
-| 1–2 | T22, T23 |
-| 3–7 | T24, T25, T27 |
-| 8 | T46 |
-| 9 | T47 |
-| 10 | T26, T27 |
-| 11 | T30, T31, T34, T35, T49 |
-| 12 | T32–T35, T49 |
+| 1, 1a, 1b, 2 | T22, T23 |
+| 1c | T24, T25 |
+| 2a | T1, T54, T55 |
+| 3–7 | T26, T27, T29 |
+| 8 | T36, T48 |
+| 9 | T49 |
+| 10 | T28, T29 |
+| 11 | T32, T33, T36, T37, T51 |
+| 12 | T34–T37, T51 |
 | 13–14 | T9, T10 |
-| 15–18 | T9, T10 (18), T36, T37 |
-| 19 | T28, T29, T32–T35 |
-| 20 | T38, T39 |
-| 21 | T15, T16, T40, T41 |
-| 22–24 | T40, T41 |
-| 25 | T38, T39 |
-| 26 | T42, T43 |
-| 27 | T17, T18, T42 |
-| 28 | T11, T12, T42 |
-| 29–31 | T5, T6, T17, T18, T42 |
-| 32 | T7, T8, T42 |
-| 33 | T13, T14, T42 |
-| 34 | T13, T14, T44, T45 |
-| 35 | T17, T18, T42 |
-| 36 | T19, T20, T42, T43 |
-| 37–39 | T44, T45 |
-| 40 | T17, T18, T42, T43 |
-| 41 | T44, T45 |
-| 42 | T48 |
-| 43 | T3, T4, T48 |
+| 15–18 | T9, T10 (18), T38, T39 |
+| 19 | T30, T31, T34–T37 |
+| 20 | T40, T41 |
+| 21 | T15, T16, T42, T43 |
+| 22–24 | T42, T43 |
+| 25 | T40, T41 |
+| 26 | T44, T45 |
+| 27 | T17, T18, T44 |
+| 28 | T11, T12, T44 |
+| 29–31 | T5, T6, T17, T18, T44 |
+| 32 | T7, T8, T44 |
+| 33 | T13, T14, T44 |
+| 34 | T13, T14, T46, T47 |
+| 35 | T17, T18, T44 |
+| 36 | T19, T20, T44, T45 |
+| 37–39 | T46, T47 |
+| 40 | T17, T18, T44, T45 |
+| 41 | T46, T47 |
+| 42 | T50 |
+| 43 | T3, T4, T50 |
 | 44 | T9, T10 |
-| 45 | T15, T16, T40, T42 |
-| 46 | T26, T27 |
-| 47 | T17, T18, T44, T45 |
-| 48 | T5, T6, T42 |
+| 45 | T15, T16, T42, T44 |
+| 46 | T28, T29 |
+| 47 | T17, T18, T46, T47 |
+| 48 | T5, T6, T44 |
