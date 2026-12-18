@@ -1,6 +1,6 @@
 # Import eval (manual)
 
-`npm run eval:import` runs real Claude calls against your own test cases and reports how many
+`npm run eval:import` runs real Claude calls (through OpenRouter) against your own test cases and reports how many
 ingredient lines came back right, and what each import cost. It is **not** run in CI, because every
 run costs money. Run it before changing the extraction prompt or model (plan §6, task T51).
 
@@ -10,7 +10,7 @@ run costs money. Run it before changing the extraction prompt or model (plan §6
 2. Copy `import-cases.example.json` to `import-cases.json` and add one entry per photo, plus about
    10 recipe URLs whose pages have no JSON-LD. For each, write the expected ingredient lines exactly
    as printed, and the number of servings if the recipe states it.
-3. Make sure `.env.local` holds `ANTHROPIC_API_KEY`.
+3. Make sure `.env.local` holds `OPENROUTER_API_KEY`.
 
 `eval/photos/` and `eval/import-cases.json` are git-ignored, since cookbook photos usually can't be shared.
 

@@ -1,0 +1,24 @@
+{
+  "id": "gen-test-not-found",
+  "object": "chat.completion",
+  "provider": "Anthropic",
+  "model": "anthropic/claude-opus-5.5",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "native_finish_reason": "end_turn",
+      "message": {
+        "role": "assistant",
+        "content": "{\"found\": false, \"title\": \"\", \"servings\": null, \"ingredient_lines\": []}",
+        "refusal": null
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1400,
+    "completion_tokens": 20,
+    "total_tokens": 1420,
+    "cost": 0.006
+  }
+}

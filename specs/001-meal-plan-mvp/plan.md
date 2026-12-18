@@ -28,7 +28,7 @@ The UI built in §4.12 should follow these screens and the `Theme` colour tokens
 | ORM / migrations | Drizzle ORM and drizzle-kit (SQL migrations checked into `db/migrations/`, applied when the app starts) |
 | Auth | Local accounts: username and password hashed with argon2id (`@node-rs/argon2`), plus our own sessions table with an HTTP-only cookie (AC-1, AC-1a–c, AC-2) |
 | Photo storage | Local folder `data/photos/{householdId}/{uuid}.jpg`, served only through an authenticated route |
-| Recipe extraction (photo and unstructured pages) | Claude API through `@anthropic-ai/sdk`, model `claude-opus-5-5`, with structured outputs and image input |
+| Recipe extraction (photo and unstructured pages) | Claude through OpenRouter's chat completions API (plain `fetch`), model `anthropic/claude-opus-5.5`, with structured outputs and image input |
 | Validation | Zod (form input, Server Action input, and LLM output schema) |
 | Runtime / hosting | The owner's Windows PC: `next start` bound to `127.0.0.1:3000`, kept running by a Windows service (NSSM) that starts with Windows |
 | Remote access | Tailscale on the PC and every phone. `tailscale serve --https=443 http://127.0.0.1:3000` gives `https://<pc>.<tailnet>.ts.net` with a valid certificate, reachable only inside the tailnet (AC-2a). Funnel stays off. |
@@ -306,13 +306,15 @@ Dinners are stored by date, so a week is just `[weekStart(d, firstDay), +6]`. Ch
 Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which produces a `RecipeDraft` that is returned to the review form and **not saved** (AC-15, AC-16). A photo whose draft is cancelled stays in storage. A daily clean-up job removes photos that no recipe references after 24 h (later task, low priority).
 
 ### 4.9 Claude extraction (`import/claude-extract.ts`)
-- SDK `@anthropic-ai/sdk`, model `claude-opus-5-5`, `client.messages.parse()` with a Zod schema (structured outputs):
+- OpenRouter's `POST /api/v1/chat/completions` with plain `fetch` (no SDK). Model `anthropic/claude-opus-5.5` by default; `OPENROUTER_MODEL` overrides it. Structured outputs with a strict JSON schema, and the answer is checked again with Zod:
   `{ found: boolean, title: string, servings: number | null, ingredient_lines: string[] }`
-- Effort is set to `low` explicitly, because this is plain extraction (Opus 5.5 defaults to `medium`). `max_tokens` is about 4000.
-- Server-side refusal fallback is on (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The code checks `stop_reason` before reading the content.
+- Effort is set to `low` explicitly (`reasoning.effort`), because this is plain extraction. `max_tokens` is about 4000.
+- `provider.require_parameters` routes only to providers that honour the schema, and `provider.data_collection: "deny"` skips providers that keep prompts for training.
+- The code checks `finish_reason` before reading the content: `content_filter` or a refusal becomes "refused", `length` becomes "unavailable". Rate limits, 5xx and network errors are retried twice; 401 (bad key) and 402 (credits used up) are logged clearly and not retried.
+- There is no server-side refusal fallback on this route (it is an Anthropic API feature).
 - System prompt (Danish-aware): copy the ingredient lines **exactly as written**, one string per line, keep section headings out, don't translate or normalise, and set `found = false` if the image or text is not a recipe. The model doesn't parse quantities, because the deterministic parser does that.
-- Photos are sent as a base64 `image` content block before the text instruction.
-- The API key goes in `.env.local` on the PC (`ANTHROPIC_API_KEY`, which is git-ignored) and is used only on the server.
+- Photos are sent as a base64 data URL (`image_url` content part) before the text instruction.
+- The API key goes in `.env.local` on the PC (`OPENROUTER_API_KEY`, which is git-ignored) and is used only on the server.
 - Errors (rate limit, timeout, refusal, `found = false`) become the AC-19 error message.
 
 ### 4.10 Auth & household isolation (AC-1, AC-2, AC-8)
@@ -428,7 +430,8 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 - **npm instead of pnpm.** pnpm isn't installed on the PC and Node 26 ships without corepack, so the project uses npm and a committed `package-lock.json`. `@types/node` is pinned to ^24 because Vitest 5 needs ≥22.
 - **Next.js 16.5.** Middleware is now `src/proxy.ts` (it runs on the Node runtime). `cacheComponents` is left off, so pages render per request as in the classic App Router model. Server Actions accept 10 MB bodies for photo uploads.
 - **`server-only` in scripts and tests.** Scripts run with `tsx --conditions=react-server`, and Vitest aliases `server-only` to its empty module.
-- **Missing API key.** When a recipe needs Claude and `ANTHROPIC_API_KEY` is not set, the import returns `not-configured` instead of `unavailable`. The screen says AI import isn't set up (not "try again later"), and the server log says to add the key to `.env.local` and restart.
+- **OpenRouter instead of the Anthropic API.** The owner chose OpenRouter to use credits they already had. Same model and price; lost: the server-side refusal fallback. See §4.9.
+- **Missing API key.** When a recipe needs Claude and `OPENROUTER_API_KEY` is not set, the import returns `not-configured` instead of `unavailable`. The screen says AI import isn't set up (not "try again later"), and the server log says to add the key to `.env.local` and restart.
 - **E2E test seam.** With `E2E_FAKE_IMPORT=1`, the URL fetch and the Claude call are replaced with local fixtures, so Playwright runs need neither the network nor an API key. The seam is off unless that variable is set.
 - **Session cookie** is named `madplan_session`. It is `Secure` whenever the request isn't to localhost/127.0.0.1 (that is, through `tailscale serve`).
 - **Layout.** Data access lives in flat modules in `src/server/` (`recipes.ts`, `plan.ts`, `lists.ts`, `list-items.ts`, `households.ts`, `accounts.ts`, `photos.ts`) rather than `server/repos/`. Server Actions are in `src/app/actions/`. Import code is in `src/import/`, and the backup and photo clean-up in `src/ops/`, so the scripts and tests can share them.

@@ -11,7 +11,7 @@ import { lineFromText } from "@/domain/recipe-lines";
 import { itemKey } from "@/domain/item-key";
 import { sniffImageType } from "@/server/photos";
 
-// Claude Opus 5.5 list prices, USD per million tokens. A refusal fallback may bill another model's rate.
+// Claude Opus 5.5 list prices, USD per million tokens. Only used when OpenRouter doesn't report the cost.
 const PRICE = { input: 4, output: 20 };
 
 type Case = { name: string; photo?: string; url?: string; servings?: number | null; expected: string[] };
@@ -74,7 +74,7 @@ async function main() {
     } else {
       continue;
     }
-    const cost = usage.reduce((sum, u) => sum + (u.inputTokens * PRICE.input + u.outputTokens * PRICE.output) / 1e6, 0);
+    const cost = usage.reduce((sum, u) => sum + (u.costUsd ?? (u.inputTokens * PRICE.input + u.outputTokens * PRICE.output) / 1e6), 0);
     totalCost += cost;
     totalExpected += c.expected.length;
     if (!res.ok) {

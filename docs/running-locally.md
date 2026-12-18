@@ -16,8 +16,11 @@ The one outside service the app calls is the Claude API, for recipe import.
    ```
 
 3. **Settings:** copy `.env.example` to `.env.local` and fill it in:
-   - `ANTHROPIC_API_KEY`: your Claude API key, needed for importing from photos, and from pages that
-     have no recipe data. Importing from most Danish recipe sites works without it.
+   - `OPENROUTER_API_KEY`: your OpenRouter key (openrouter.ai → Keys), needed for importing from photos,
+     and from pages that have no recipe data. Importing from sites with recipe data works without it.
+     The recipe text or photo goes to OpenRouter, which passes it to Claude. Each such import costs
+     about $0.02–0.05 in OpenRouter credits with the default model.
+   - `OPENROUTER_MODEL` (optional): another model, for example `anthropic/claude-sonnet-5.5` (about half the price).
    - `TAILNET_HOST`: the PC's tailnet name (see step 4), for example `mypc.tail1234.ts.net`.
    - `BACKUP_DIR` (optional): a OneDrive or USB folder for the nightly backup. The default is `data\backups`.
 

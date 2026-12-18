@@ -85,7 +85,7 @@ $nextBin = Join-Path $root "node_modules\next\dist\bin\next"
 if (-not (Test-Path $nextBin)) { throw "Dependencies are missing. Run 'npm ci' in $root first." }
 if (-not (Test-Path (Join-Path $root ".next\BUILD_ID"))) { throw "No production build found. Run 'npm run build' in $root first." }
 if (-not (Test-Path (Join-Path $root ".env.local"))) {
-  Write-Warning ".env.local is missing: recipe import from photos and pages without recipe data needs ANTHROPIC_API_KEY."
+  Write-Warning ".env.local is missing: recipe import from photos and pages without recipe data needs OPENROUTER_API_KEY."
 }
 
 $logs = Join-Path $root "data\logs"

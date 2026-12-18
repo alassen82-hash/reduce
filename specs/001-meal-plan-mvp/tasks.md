@@ -62,8 +62,8 @@ Implementation notes (deviations from the original wording, see plan.md §8): th
 - [x] T31: Implement `import/fetch-url.ts`. (AC-19)
 - [x] T32: Write tests for `import/jsonld.ts` against saved HTML fixtures from 3–4 Danish recipe sites: plain JSON-LD, `@graph`, a `recipeYield` string or array, and a page with no Recipe. (AC-11)
 - [x] T33: Implement `import/jsonld.ts`. (AC-11)
-- [x] T34: Write tests for `import/claude-extract.ts` with a mocked SDK client and recorded responses: a found recipe, `found=false`, a refusal `stop_reason`, an API error, and a missing `ANTHROPIC_API_KEY`. Each maps to a `RawRecipe` or the AC-19 error. (AC-12, AC-19)
-- [x] T35: Implement `import/claude-extract.ts` (`@anthropic-ai/sdk`, `claude-opus-5-5`, `messages.parse` with a Zod schema, effort `low`, server-side fallbacks, image block for photos, key from `.env.local`). (AC-12, AC-19)
+- [x] T34: Write tests for `import/claude-extract.ts` with a mocked `fetch` and recorded OpenRouter responses: a found recipe, `found=false`, a refusal, a cut-off answer, API errors and retries, and a missing `OPENROUTER_API_KEY`. Each maps to a `RawRecipe` or the AC-19 error. (AC-12, AC-19)
+- [x] T35: Implement `import/claude-extract.ts` (OpenRouter chat completions via `fetch`, `anthropic/claude-opus-5.5`, strict JSON schema checked with Zod, effort `low`, image data URL for photos, key from `.env.local`; switched from the Anthropic SDK on 2026-12-18). (AC-12, AC-19)
 - [x] T36: Write integration tests for the `importFromUrl` and `importFromPhoto` actions (fetch and Claude stubbed):
   - the JSON-LD path
   - the LLM fallback path
