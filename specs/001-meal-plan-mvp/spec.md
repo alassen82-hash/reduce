@@ -12,7 +12,7 @@ Households spend time every week deciding what to have for dinner, then going th
 ## Constraints
 - The app and all its data (database, recipe photos) run only on the owner's Windows PC. Nothing is hosted in the cloud.
 - Other devices reach it only over the owner's private Tailscale network (tailnet), at home or away. It is never exposed to the public internet.
-- The one outside service the app calls is the Claude API, for recipe import (AC-12, and the fallback in AC-11). The recipe text or photo is sent to Anthropic for that.
+- The one outside service the app calls is Claude, through OpenRouter, for recipe import (AC-12, and the fallback in AC-11). The recipe text or photo is sent to OpenRouter, which passes it to a Claude provider (Anthropic, or Anthropic's models on a cloud platform) for that.
 - The app is available only while the PC is on and online.
 
 ## Non-goals

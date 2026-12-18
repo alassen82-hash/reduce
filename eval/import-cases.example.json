@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Kogebog: boller i karry (foto)",
+    "photo": "photos/boller-i-karry.jpg",
+    "servings": 4,
+    "expected": ["500 g hakket svinekød", "1 æg", "1 dl mælk", "2 spsk karry", "1 dåse kokosmælk"]
+  },
+  {
+    "name": "Madblog uden JSON-LD",
+    "url": "https://example.com/en-opskrift-uden-struktureret-data",
+    "servings": 4,
+    "expected": ["600 g kyllingebryst", "2 dl fløde"]
+  }
+]

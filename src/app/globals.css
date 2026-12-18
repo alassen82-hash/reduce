@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+/* Theme tokens from the OpenPencil prototype (plan §0) */
+@theme {
+  --color-page: #f6f4ef;
+  --color-surface: #ffffff;
+  --color-ink: #1e2a23;
+  --color-muted: #6b746e;
+  --color-line: #e5e1d8;
+  --color-primary: #2f6b4f;
+  --color-primary-soft: #e2efe7;
+  --color-accent: #e09a2f;
+  --color-accent-soft: #fbefd9;
+  --color-accent-ink: #6e4408;
+  --color-danger: #b9443a;
+  --color-danger-soft: #f7e3e1;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* never allow horizontal scrolling on phones (AC-42) */
+body {
+  overflow-x: hidden;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
