@@ -1,0 +1,24 @@
+{
+  "id": "gen-test-found",
+  "object": "chat.completion",
+  "provider": "Anthropic",
+  "model": "anthropic/claude-opus-5.5",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "native_finish_reason": "end_turn",
+      "message": {
+        "role": "assistant",
+        "content": "{\"found\": true, \"title\": \" Mormors kødboller i karry \", \"servings\": 4, \"ingredient_lines\": [\"500 g hakket svinekød\", \"1 æg\", \"  1 dl mælk \", \"\", \"2 spsk karry\", \"1 dåse kokosmælk\"]}",
+        "refusal": null
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1650,
+    "completion_tokens": 120,
+    "total_tokens": 1770,
+    "cost": 0.009
+  }
+}

@@ -28,13 +28,13 @@ The UI built in §4.12 should follow these screens and the `Theme` colour tokens
 | ORM / migrations | Drizzle ORM and drizzle-kit (SQL migrations checked into `db/migrations/`, applied when the app starts) |
 | Auth | Local accounts: username and password hashed with argon2id (`@node-rs/argon2`), plus our own sessions table with an HTTP-only cookie (AC-1, AC-1a–c, AC-2) |
 | Photo storage | Local folder `data/photos/{householdId}/{uuid}.jpg`, served only through an authenticated route |
-| Recipe extraction (photo and unstructured pages) | Claude API through `@anthropic-ai/sdk`, model `claude-opus-5-5`, with structured outputs and image input |
+| Recipe extraction (photo and unstructured pages) | Claude through OpenRouter's chat completions API (plain `fetch`), model `anthropic/claude-opus-5.5`, with structured outputs and image input |
 | Validation | Zod (form input, Server Action input, and LLM output schema) |
 | Runtime / hosting | The owner's Windows PC: `next start` bound to `127.0.0.1:3000`, kept running by a Windows service (NSSM) that starts with Windows |
 | Remote access | Tailscale on the PC and every phone. `tailscale serve --https=443 http://127.0.0.1:3000` gives `https://<pc>.<tailnet>.ts.net` with a valid certificate, reachable only inside the tailnet (AC-2a). Funnel stays off. |
 | Backups | A nightly SQLite online backup (`VACUUM INTO`) plus a copy of the photos folder, kept in `data/backups/` for 14 days. The owner can point it at a OneDrive or USB folder. |
 | Tests | Vitest (unit and integration), Playwright (e2e and the mobile viewport) |
-| Package manager | pnpm |
+| Package manager | npm (see §8) |
 
 ## 2. Architecture
 
@@ -102,11 +102,11 @@ src/
     import-recipe.ts                      orchestrates → RawRecipe → parsed draft
   i18n/da.ts                              all UI strings (AC-43)
 scripts/
-  reset-password.ts                       `pnpm reset-password <username>` on the PC (AC-1c)
+  reset-password.ts                       `npm run reset-password -- <username>` on the PC (AC-1c)
   backup.ts                               nightly DB + photos backup
   install-service.ps1                     registers the Windows service (NSSM) + backup task
 docs/
-  running-locally.md                      setup: Node, pnpm, Tailscale, serve, service, API key
+  running-locally.md                      setup: Node, npm, Tailscale, serve, service, API key
 tests/
   unit/        (Vitest, domain/ and import/ with fixtures)
   integration/ (Vitest + temporary SQLite file per test run)
@@ -306,21 +306,23 @@ Dinners are stored by date, so a week is just `[weekStart(d, firstDay), +6]`. Ch
 Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which produces a `RecipeDraft` that is returned to the review form and **not saved** (AC-15, AC-16). A photo whose draft is cancelled stays in storage. A daily clean-up job removes photos that no recipe references after 24 h (later task, low priority).
 
 ### 4.9 Claude extraction (`import/claude-extract.ts`)
-- SDK `@anthropic-ai/sdk`, model `claude-opus-5-5`, `client.messages.parse()` with a Zod schema (structured outputs):
+- OpenRouter's `POST /api/v1/chat/completions` with plain `fetch` (no SDK). Model `anthropic/claude-opus-5.5` by default; `OPENROUTER_MODEL` overrides it. Structured outputs with a strict JSON schema, and the answer is checked again with Zod:
   `{ found: boolean, title: string, servings: number | null, ingredient_lines: string[] }`
-- Effort is set to `low` explicitly, because this is plain extraction (Opus 5.5 defaults to `medium`). `max_tokens` is about 4000.
-- Server-side refusal fallback is on (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The code checks `stop_reason` before reading the content.
+- Effort is set to `low` explicitly (`reasoning.effort`), because this is plain extraction. `max_tokens` is about 4000.
+- `provider.require_parameters` routes only to providers that honour the schema, and `provider.data_collection: "deny"` skips providers that keep prompts for training.
+- The code checks `finish_reason` before reading the content: `content_filter` or a refusal becomes "refused", `length` becomes "unavailable". Rate limits, 5xx and network errors are retried twice; 401 (bad key) and 402 (credits used up) are logged clearly and not retried.
+- There is no server-side refusal fallback on this route (it is an Anthropic API feature).
 - System prompt (Danish-aware): copy the ingredient lines **exactly as written**, one string per line, keep section headings out, don't translate or normalise, and set `found = false` if the image or text is not a recipe. The model doesn't parse quantities, because the deterministic parser does that.
-- Photos are sent as a base64 `image` content block before the text instruction.
-- The API key goes in `.env.local` on the PC (`ANTHROPIC_API_KEY`, which is git-ignored) and is used only on the server.
+- Photos are sent as a base64 data URL (`image_url` content part) before the text instruction.
+- The API key goes in `.env.local` on the PC (`OPENROUTER_API_KEY`, which is git-ignored) and is used only on the server.
 - Errors (rate limit, timeout, refusal, `found = false`) become the AC-19 error message.
 
 ### 4.10 Auth & household isolation (AC-1, AC-2, AC-8)
 - **Accounts:** sign-up asks for a username (3–32 characters, `[a-z0-9._-]`, unique regardless of case), a display name, and a password of at least 8 characters. Passwords are hashed with argon2id (AC-1a).
 - **Sessions:** a random 32-byte token goes in an HTTP-only, `Secure`, `SameSite=Lax` cookie, and only its sha256 is stored in `sessions`. Sessions expire after 30 days, extended on use. Signing out deletes the row.
 - **Throttling** (AC-1b): after 5 failed attempts for a username within 15 minutes, further attempts are refused for 15 minutes. Every failure shows the same message, "Forkert brugernavn eller adgangskode".
-- **Reset** (AC-1c): `pnpm reset-password <username>` runs only on the PC. It asks for the new password, stores the new hash, and deletes that user's sessions.
-- `src/middleware.ts` redirects signed-out users to `/login`. Server Actions rely on Next's built-in Origin check, with `serverActions.allowedOrigins` set to the tailnet host name.
+- **Reset** (AC-1c): `npm run reset-password -- <username>` runs only on the PC. It asks for the new password, stores the new hash, and deletes that user's sessions.
+- `src/proxy.ts` (Next 16's name for middleware) redirects signed-out users to `/login`. Server Actions rely on Next's built-in Origin check, with `serverActions.allowedOrigins` set to the tailnet host name.
 - `requireMember()` reads the user from the session cookie, looks up `members` (sending users with no household to `/onboarding`), and returns `householdId`.
 - Every function in `server/repos/*` takes `householdId` as its first parameter, and every query filters on it. The DB client is imported only from `server/` (the `server-only` package enforces this).
 - Invite codes are 8 characters from a Crockford base32 alphabet (no 0/O/1/I), created with `crypto.randomInt`. The link is `/join/{code}`.
@@ -330,7 +332,7 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 - `tailscale serve --bg --https=443 http://127.0.0.1:3000` publishes it inside the tailnet only, with an automatic HTTPS certificate. HTTPS also lets the clipboard (copying the invite code) and camera capture work on phones.
 - Members install Tailscale on their phone and join the owner's tailnet, or the owner shares the PC node with them.
 - `scripts/install-service.ps1` registers the app as a Windows service (NSSM) that restarts on failure, and adds a Task Scheduler job for `scripts/backup.ts` at 03:00.
-- `docs/running-locally.md` covers the one-time setup: Node LTS, pnpm, `pnpm build`, `.env.local`, Tailscale and serve, the service, and how to keep the PC from sleeping while the app is needed.
+- `docs/running-locally.md` covers the one-time setup: Node LTS, `npm ci`, `npm run build`, `.env.local`, Tailscale and serve, the service, and how to keep the PC from sleeping while the app is needed.
 
 ### 4.12 UI
 - The "Log ind" screen changes from the prototype: username and password fields instead of e-mail, plus a "Opret konto" link to the sign-up screen.
@@ -363,7 +365,7 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 1. **Unit (Vitest, `tests/unit/`)** covers pure `domain/` and `import/jsonld.ts`. Most ACs are proved here. They are fast and run on every commit.
 2. **Integration (Vitest, `tests/integration/`)** runs Server Actions and repos against a fresh temporary SQLite file with the migrations applied. No Docker is needed. Auth is faked with a test helper that creates a user and session. Claude and HTTP fetch are stubbed with recorded fixtures.
 3. **E2E (Playwright, `tests/e2e/`)** runs the main flows in Chromium and WebKit at a 360×740 viewport and at desktop size, against `next start` on a temporary DB. Tests sign up and sign in through the real forms.
-4. **Extraction eval (manual, `pnpm eval:import`)** runs real Claude calls against about 20 Danish recipe photos and about 10 URLs without JSON-LD, and reports the line-level match rate. It is not part of CI because it costs money, and it is run before changing the model or prompt.
+4. **Extraction eval (manual, `npm run eval:import`)** runs real Claude calls against about 20 Danish recipe photos and about 10 URLs without JSON-LD, and reports the line-level match rate. It is not part of CI because it costs money, and it is run before changing the model or prompt.
 
 **AC → test map**
 
@@ -404,7 +406,7 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 | 47 | unit `grocery.test.ts` (sources per line) + integration list-items |
 | 48 | unit `units.test.ts`: plural forms |
 
-**CI:** GitHub Actions (on a `windows-latest` runner, to match the PC) runs `pnpm lint && pnpm typecheck && pnpm test:unit && pnpm test:integration` and `pnpm test:e2e` on pull requests. CI only tests; nothing is deployed.
+**CI:** GitHub Actions (on a `windows-latest` runner, to match the PC) runs `npm run lint`, `typecheck`, `test:unit`, `test:integration` and `test:e2e` on pull requests. CI only tests; nothing is deployed.
 
 ## 7. Risks
 
@@ -422,3 +424,21 @@ Both paths give a `RawRecipe`. The lines go through `ingredient-parser`, which p
 | Windows-specific native module (`better-sqlite3`) build problems | Setup friction | Use a Node LTS with prebuilt binaries, and run CI on Windows. |
 | Mixed-quantity groups ("salt" with and without an amount) | Odd display | Rule in 4.5 ("+ efter smag"), with unit tests |
 | Orphaned photos from cancelled imports | Storage clutter | Clean-up job (low-priority task) |
+
+## 8. Implementation notes (deviations found while building)
+
+- **npm instead of pnpm.** pnpm isn't installed on the PC and Node 26 ships without corepack, so the project uses npm and a committed `package-lock.json`. `@types/node` is pinned to ^24 because Vitest 5 needs ≥22.
+- **Next.js 16.5.** Middleware is now `src/proxy.ts` (it runs on the Node runtime). `cacheComponents` is left off, so pages render per request as in the classic App Router model. Server Actions accept 10 MB bodies for photo uploads.
+- **`server-only` in scripts and tests.** Scripts run with `tsx --conditions=react-server`, and Vitest aliases `server-only` to its empty module.
+- **OpenRouter instead of the Anthropic API.** The owner chose OpenRouter to use credits they already had. Same model and price; lost: the server-side refusal fallback. See §4.9.
+- **Missing API key.** When a recipe needs Claude and `OPENROUTER_API_KEY` is not set, the import returns `not-configured` instead of `unavailable`. The screen says AI import isn't set up (not "try again later"), and the server log says to add the key to `.env.local` and restart.
+- **E2E test seam.** With `E2E_FAKE_IMPORT=1`, the URL fetch and the Claude call are replaced with local fixtures, so Playwright runs need neither the network nor an API key. The seam is off unless that variable is set.
+- **Session cookie** is named `madplan_session`. It is `Secure` whenever the request isn't to localhost/127.0.0.1 (that is, through `tailscale serve`).
+- **Layout.** Data access lives in flat modules in `src/server/` (`recipes.ts`, `plan.ts`, `lists.ts`, `list-items.ts`, `households.ts`, `accounts.ts`, `photos.ts`) rather than `server/repos/`. Server Actions are in `src/app/actions/`. Import code is in `src/import/`, and the backup and photo clean-up in `src/ops/`, so the scripts and tests can share them.
+- **Routes.** Past lists open at `/lists/[id]`, so a list made before a week-start change stays viewable at its own date range (AC-45). `/plan` and `/list` redirect to the current week.
+- **Review form.** Parsed lines are edited as separate fields (amount, unit, ingredient, note) and unparsed lines as text, which is parsed again in the browser when the member leaves the field. The server normalises every line again on save. "Skriv opskriften selv" opens an empty form.
+- **Service and nightly task.** NSSM runs `node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000` directly, with no npm wrapper. The 03:00 task runs `npm run nightly`, which cleans up photos and then backs up.
+- **Photos.** A photo whose import finds no recipe is deleted straight away. The nightly clean-up handles drafts that were cancelled.
+- **Aisle and staple changes** apply to the open list straight away. A list that was up to date stays up to date (its stored hash is refreshed), so the "out of date" banner only appears when the plan or a recipe really changed.
+- **Invite link** uses `TAILNET_HOST` when it is set, so the shared link always uses the tailnet address.
+

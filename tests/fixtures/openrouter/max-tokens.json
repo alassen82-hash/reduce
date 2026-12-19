@@ -1,0 +1,24 @@
+{
+  "id": "gen-test-cut",
+  "object": "chat.completion",
+  "provider": "Anthropic",
+  "model": "anthropic/claude-opus-5.5",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "length",
+      "native_finish_reason": "max_tokens",
+      "message": {
+        "role": "assistant",
+        "content": "{\"found\":true,\"title\":\"Lang",
+        "refusal": null
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1400,
+    "completion_tokens": 4000,
+    "total_tokens": 5400,
+    "cost": 0.0856
+  }
+}
